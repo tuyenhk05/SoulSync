@@ -13,26 +13,9 @@ Mô hình: **MVP Tối ưu Chi phí ($0/tháng)** · Kiến trúc: **Next.js 15 
 
 ---
 
-## 2. Cấu trúc Monorepo & Hệ sinh thái AI Agent
+## 2. Cấu trúc Dự án (Monorepo)
 ```text
 SoulSync/
-├── AGENTS.md                        # Chuẩn mở quy tắc toàn cục cho mọi AI Agent
-├── .agent/
-│   ├── CATALOG.md                   # Danh mục Rules & 8 Skills cốt lõi
-│   ├── rules/                       # Quy tắc .mdc theo globs từng phân hệ
-│   │   ├── 00-global-soulsync.mdc
-│   │   ├── 01-nextjs-pwa.mdc
-│   │   ├── 02-nestjs-realtime.mdc
-│   │   └── 03-postgres-pgvector.mdc
-│   └── skills/                      # 8 Skills thực chiến (SKILL.md)
-│       ├── brainstorming/
-│       ├── writing-plans/
-│       ├── test-driven-development/
-│       ├── systematic-debugging/
-│       ├── nextjs-pwa-mobile-first/
-│       ├── nestjs-socketio-realtime/
-│       ├── postgres-pgvector-supabase/
-│       └── visual-qa-accessibility/
 ├── apps/
 │   ├── web/                         # Next.js 15 App Router PWA (Mobile-first, WCAG 2.1 AA)
 │   └── api/                         # NestJS 11 + Socket.io + PostgreSQL/pgvector + Redis + Gemini
@@ -42,9 +25,11 @@ SoulSync/
 │   └── migrations/
 │       ├── 001_initial_schema.sql           # Core PostgreSQL + pgvector (chống vendor lock-in)
 │       └── 002_rls_supabase_optional.sql    # RLS tùy chọn nếu triển khai trên Supabase
-└── docs/
-    ├── SoulSync_Tai_Lieu_Dac_Ta_Chi_Tiet.docx   # Tài liệu đặc tả đầy đủ 8 chương + 10 sơ đồ
-    └── diagrams/                                 # 10 sơ đồ độ phân giải cao (UML, BPMN, ERD)
+├── docs/
+│   ├── SoulSync_Tai_Lieu_Dac_Ta_Chi_Tiet.docx   # Tài liệu đặc tả đầy đủ 8 chương + 10 sơ đồ
+│   └── diagrams/                                 # 10 sơ đồ độ phân giải cao (UML, BPMN, ERD)
+├── docker-compose.yml               # PostgreSQL (pgvector) + Redis cục bộ
+└── .env.example                     # Mẫu cấu hình biến môi trường
 ```
 
 ---

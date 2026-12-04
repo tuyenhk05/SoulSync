@@ -14,13 +14,26 @@ build/
 out/
 *.tsbuildinfo
 
-# Logs & OS files
+# Logs & OS / Office temp lock files
 *.log
 npm-debug.log*
 pnpm-debug.log*
 .DS_Store
 Thumbs.db
+~$*.docx
+~$*.xlsx
+~$*.pptx
 
 # IDE
 .idea/
 .vscode/*.log
+
+# Local AI Agent Rules, Skills, Persistent Memory & MCP Config (kept locally, excluded from GitHub)
+AGENTS.md
+CLAUDE.md
+PROJECT_RULES_MASTER.md
+mcp_config.example.json
+.agent/
+.cursor/
+memory/
+scripts/sync-codegraph.js
