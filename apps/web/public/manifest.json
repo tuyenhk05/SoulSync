@@ -1,0 +1,11 @@
+{
+  "name": "SoulSync — Phản chiếu Nội tâm & Cộng hưởng Tần số",
+  "short_name": "SoulSync",
+  "description": "Không gian nội tâm số và kết nối cộng hưởng tần số thời gian thực",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1020",
+  "theme_color": "#0B1020",
+  "orientation": "portrait",
+  "lang": "vi"
+}

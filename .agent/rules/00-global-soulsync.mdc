@@ -1,0 +1,20 @@
+---
+description: Global SoulSync architecture, TypeScript strictness, privacy, and zero-cost guardrails
+globs: "**/*"
+alwaysApply: true
+---
+
+# SoulSync Global Engineering Rules
+
+1. **TypeScript Strictness**: Always use `strict: true`. Avoid `any`; use shared types from `@soulsync/shared`.
+2. **Single Source of Truth**: Keep shared domain constants (moods, aura colors, socket event names, limits like `MAX_INNER_CIRCLE_SIZE = 15`, `RADAR_SIMILARITY_THRESHOLD = 0.75`, `EMBEDDING_DIMENSION = 384`) inside `packages/shared`.
+3. **Privacy by Design**:
+   - Never expose `password_hash`, `geohash`, raw coordinates, or unaccepted Vibe Radar user identities to the client.
+   - Mask anonymous radar candidates until `connections.status === 'ACCEPTED'`.
+4. **Zero-Cost Free Tier Hygiene**:
+   - Avoid unnecessary Gemini API calls: cache weekly reflections in `ai_reflections` and only recompute embeddings when `interest_tags` or bio meaningfully changes.
+   - Avoid high-frequency Upstash Redis writes: batch or debounce presence updates and enforce TTLs (e.g., 120s).
+5. **Anti-Vendor Lock-In**:
+   - Use standard PostgreSQL SQL + `pgvector` in backend services so the database can migrate smoothly between Supabase, Neon, and self-hosted PostgreSQL.
+6. **Documentation & Tests**:
+   - Any new matching, geohash, or business limit rule must have unit tests.

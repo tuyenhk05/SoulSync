@@ -1,0 +1,15 @@
+{
+  "name": "soulsync-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SoulSync — Nền tảng Mạng xã hội Phản chiếu Nội tâm & Kết nối Cộng hưởng Tần số Thời gian thực (MVP $0/tháng)",
+  "packageManager": "pnpm@10.34.7",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @soulsync/api --filter @soulsync/web dev",
+    "dev:api": "pnpm --filter @soulsync/api dev",
+    "dev:web": "pnpm --filter @soulsync/web dev",
+    "build": "pnpm --filter @soulsync/shared build && pnpm --filter @soulsync/api build && pnpm --filter @soulsync/web build",
+    "typecheck": "pnpm --filter @soulsync/shared typecheck && pnpm --filter @soulsync/api typecheck && pnpm --filter @soulsync/web typecheck",
+    "test": "pnpm --filter @soulsync/shared test && pnpm --filter @soulsync/api test"
+  }
+}

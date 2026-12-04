@@ -1,0 +1,23 @@
+---
+description: NestJS modular backend, Socket.io realtime resonance, Redis presence, and Gemini API rules
+globs: "apps/api/**"
+alwaysApply: false
+---
+
+# NestJS & Realtime Rules (`apps/api`)
+
+1. **Modular Structure**:
+   - Organize domain features under `src/modules/<feature>/` (`auth`, `sanctuary`, `resonance`, `radar`, `chat`, `ai-mirror`, `moderation`, `health`).
+   - Keep infrastructure adapters (`database`, `redis`, `storage`) in `src/common/`.
+2. **Validation & Security**:
+   - Validate all incoming REST payloads via `ValidationPipe` (`whitelist: true`, `transform: true`).
+   - Use parameterized SQL queries (`$1, $2, ...`) exclusively; never concatenate user input into SQL strings.
+3. **Socket.io Resonance Gateway**:
+   - Namespace: `/resonance`.
+   - Store transient online/aura state in Redis with TTL, not solely in process memory (supports restarts/cold starts).
+   - Emit `resonance:matched` only to users sharing the same `current_mood` and authorized visibility scope.
+4. **Gemini API & Embeddings**:
+   - Always request `outputDimensionality: 384` to match PostgreSQL `vector(384)`.
+   - Never crash when `GEMINI_API_KEY` is missing in local dev — provide a deterministic fallback response clearly marked `source: 'fallback'`.
+5. **Memory Budget**:
+   - Target < 512MB RAM (Render/Koyeb Free Tier): keep dependency tree lean and limit DB pool size (`max: 10`).
