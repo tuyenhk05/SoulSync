@@ -10,6 +10,7 @@
     "dev:web": "pnpm --filter @soulsync/web dev",
     "build": "pnpm --filter @soulsync/shared build && pnpm --filter @soulsync/api build && pnpm --filter @soulsync/web build",
     "typecheck": "pnpm --filter @soulsync/shared typecheck && pnpm --filter @soulsync/api typecheck && pnpm --filter @soulsync/web typecheck",
-    "test": "pnpm --filter @soulsync/shared test && pnpm --filter @soulsync/api test"
+    "test": "pnpm --filter @soulsync/shared test && pnpm --filter @soulsync/api test",
+    "sync:map": "node scripts/sync-codegraph.js"
   }
 }

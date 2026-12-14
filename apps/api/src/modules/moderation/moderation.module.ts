@@ -2,18 +2,19 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   Injectable,
   Module,
   NotFoundException,
   Param,
   Patch,
   Post,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ReportReason, ReportStatus, SafetyReport } from '@soulsync/shared';
 import { DatabaseService } from '../../common/database/database.service';
-import { AuthModule, AuthService } from '../auth/auth.module';
+import { AdminGuard, AuthGuard, AuthenticatedRequest, AuthModule } from '../auth/auth.module';
 
 class CreateReportDto {
   @IsString()
@@ -84,28 +85,28 @@ export class ModerationService {
 
 @Controller('moderation')
 export class ModerationController {
-  constructor(
-    private readonly moderationService: ModerationService,
-    private readonly authService: AuthService,
-  ) {}
+  constructor(private readonly moderationService: ModerationService) {}
 
+  @UseGuards(AdminGuard)
   @Get('reports')
   list() {
     return this.moderationService.listReports();
   }
 
+  @UseGuards(AuthGuard)
   @Post('reports')
-  create(@Body() dto: CreateReportDto, @Headers('x-user-id') userId?: string) {
-    return this.moderationService.createReport(this.authService.resolveUserId(userId), dto);
+  create(@Body() dto: CreateReportDto, @Req() req: AuthenticatedRequest) {
+    return this.moderationService.createReport(req.user!.id, dto);
   }
 
+  @UseGuards(AdminGuard)
   @Patch('reports/:id')
   resolve(
     @Param('id') id: string,
     @Body() dto: ResolveReportDto,
-    @Headers('x-user-id') adminId?: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.moderationService.resolveReport(id, adminId || 'user-admin', dto);
+    return this.moderationService.resolveReport(id, req.user!.id, dto);
   }
 }
 
