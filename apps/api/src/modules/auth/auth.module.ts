@@ -1,103 +1,30 @@
-import { Body, Controller, Get, Headers, Injectable, Module, Post } from '@nestjs/common';
-import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
-import { UserProfile, buildDeterministicInterestVector, encodeGeohash } from '@soulsync/shared';
-import { DatabaseService, StoredUser } from '../../common/database/database.service';
+import { Body, Controller, Get, Module, Post, Req, UseGuards } from '@nestjs/common';
+import { AdminGuard, AuthGuard } from './auth.guards';
+import {
+  AuthService,
+  AuthenticatedRequest,
+  AuthenticatedUser,
+  LoginDto,
+  RegisterDto,
+} from './auth.service';
 
-class LoginDto {
-  @IsEmail()
-  email!: string;
-
-  @IsString()
-  @MinLength(4)
-  password!: string;
-}
-
-class RegisterDto extends LoginDto {
-  @IsString()
-  @MinLength(3)
-  username!: string;
-
-  @IsOptional()
-  @IsString()
-  displayName?: string;
-}
-
-@Injectable()
-export class AuthService {
-  constructor(private readonly db: DatabaseService) {}
-
-  toPublicProfile(user: StoredUser): UserProfile {
-    return {
-      id: user.id,
-      username: user.username,
-      displayName: user.displayName,
-      email: user.email,
-      role: user.role,
-      avatarUrl: user.avatarUrl,
-      auraColor: user.auraColor,
-      currentMood: user.currentMood,
-      ambientSound: user.ambientSound,
-      interestTags: user.interestTags,
-      isRadarActive: user.isRadarActive,
-      createdAt: user.createdAt,
-    };
-  }
-
-  resolveUserId(headerUserId?: string): string {
-    if (headerUserId && this.db.users.has(headerUserId)) {
-      return headerUserId;
-    }
-    return 'user-me';
-  }
-
-  getProfile(userId: string): UserProfile | undefined {
-    const user = this.db.users.get(userId);
-    return user ? this.toPublicProfile(user) : undefined;
-  }
-
-  register(dto: RegisterDto): { user: UserProfile; accessToken: string } {
-    const id = `user-${Date.now()}`;
-    const newUser: StoredUser = {
-      id,
-      username: dto.username,
-      displayName: dto.displayName || dto.username,
-      email: dto.email,
-      role: 'USER',
-      auraColor: '#6366F1',
-      currentMood: 'chill',
-      ambientSound: 'rain',
-      interestTags: ['lofi', 'journaling'],
-      personalityVector: buildDeterministicInterestVector(['lofi', 'journaling'], 'chill'),
-      geohash: encodeGeohash(10.7769, 106.7009, 7),
-      isRadarActive: true,
-      isBanned: false,
-      createdAt: new Date().toISOString(),
-    };
-    this.db.users.set(id, newUser);
-    return {
-      user: this.toPublicProfile(newUser),
-      accessToken: `demo-jwt-${id}`,
-    };
-  }
-
-  login(dto: LoginDto): { user: UserProfile; accessToken: string } {
-    const found = Array.from(this.db.users.values()).find((u) => u.email === dto.email)
-      ?? this.db.users.get('user-me')!;
-    return {
-      user: this.toPublicProfile(found),
-      accessToken: `demo-jwt-${found.id}`,
-    };
-  }
-}
+export { AdminGuard, AuthGuard } from './auth.guards';
+export {
+  AuthService,
+  AuthenticatedRequest,
+  AuthenticatedUser,
+  LoginDto,
+  RegisterDto,
+} from './auth.service';
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @UseGuards(AuthGuard)
   @Get('me')
-  me(@Headers('x-user-id') userId?: string) {
-    const resolved = this.authService.resolveUserId(userId);
-    return this.authService.getProfile(resolved);
+  me(@Req() req: AuthenticatedRequest) {
+    return this.authService.getProfile(req.user!.id);
   }
 
   @Post('register')
@@ -113,7 +40,7 @@ export class AuthController {
 
 @Module({
   controllers: [AuthController],
-  providers: [AuthService],
-  exports: [AuthService],
+  providers: [AuthService, AuthGuard, AdminGuard],
+  exports: [AuthService, AuthGuard, AdminGuard],
 })
 export class AuthModule {}

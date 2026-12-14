@@ -16,11 +16,11 @@ import { Type } from 'class-transformer';
 import {
   ConnectionRecord,
   MAX_INNER_CIRCLE_SIZE,
+  RADAR_GOOD_RESONANCE_THRESHOLD,
   RADAR_MAX_RADIUS_KM,
   RADAR_MIN_RADIUS_KM,
-  RADAR_SIMILARITY_THRESHOLD,
   RadarCandidate,
-  cosineSimilarity,
+  calculateResonanceScore,
   getGeohashNineCellPrefixes,
   getPrecisionForRadiusKm,
 } from '@soulsync/shared';
@@ -83,17 +83,32 @@ export class RadarService {
         continue;
       }
 
-      const similarity = cosineSimilarity(me.personalityVector, candidate.personalityVector);
-      if (similarity < RADAR_SIMILARITY_THRESHOLD) {
-        continue;
-      }
-
       const existingConn = this.findConnectionBetween(userId, candidate.id);
       if (existingConn?.status === 'BLOCKED') {
         continue;
       }
 
       const sharedInterests = candidate.interestTags.filter((tag) => me.interestTags.includes(tag));
+      const evaluation = calculateResonanceScore({
+        msfScA: me.msfSc,
+        msfScB: candidate.msfSc,
+        vectorA: me.personalityVector,
+        vectorB: candidate.personalityVector,
+        traitsA: me.personalityTraits,
+        traitsB: candidate.personalityTraits,
+        moodA: me.currentMood,
+        moodB: candidate.currentMood,
+        sharedInterests,
+      });
+
+      const isInnerCircle =
+        existingConn?.connectionType === 'INNER_CIRCLE' && existingConn?.status === 'ACCEPTED';
+
+      // Quy định nghiêm ngặt v2.0: ẩn người lạ < 70% khỏi Vibe Radar; chỉ hiện nếu đã là Inner Circle
+      if (!isInnerCircle && evaluation.score < RADAR_GOOD_RESONANCE_THRESHOLD) {
+        continue;
+      }
+
       const isUnlocked = existingConn?.status === 'ACCEPTED';
 
       results.push({
@@ -103,7 +118,9 @@ export class RadarService {
           : `Hào quang #${candidate.id.replace('user-', '').toUpperCase()}`,
         auraColor: candidate.auraColor,
         currentMood: candidate.currentMood,
-        similarityScore: Math.round(similarity * 100),
+        similarityScore: Math.round(evaluation.score),
+        tier: evaluation.tier,
+        explainableReason: evaluation.explainableReason,
         sharedInterests,
         approximateDistanceLabel: `< ${clampedRadius} km`,
         connectionStatus: existingConn?.status ?? 'NONE',
@@ -182,9 +199,17 @@ export class RadarService {
       return existing;
     }
 
-    const score = Math.round(
-      cosineSimilarity(requester.personalityVector, addressee.personalityVector) * 100,
-    );
+    const evaluation = calculateResonanceScore({
+      msfScA: requester.msfSc,
+      msfScB: addressee.msfSc,
+      vectorA: requester.personalityVector,
+      vectorB: addressee.personalityVector,
+      traitsA: requester.personalityTraits,
+      traitsB: addressee.personalityTraits,
+      moodA: requester.currentMood,
+      moodB: addressee.currentMood,
+      sharedInterests: requester.interestTags.filter((t) => addressee.interestTags.includes(t)),
+    });
 
     const record: ConnectionRecord = {
       id: `conn-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -192,7 +217,8 @@ export class RadarService {
       addresseeId: targetUserId,
       connectionType,
       status: 'PENDING',
-      resonanceScore: score,
+      resonanceScore: evaluation.score,
+      resonanceBreakdown: evaluation.breakdown,
       createdAt: new Date().toISOString(),
     };
 
@@ -262,7 +288,7 @@ export class RadarController {
   scan(@Query() query: ScanRadarQueryDto, @Headers('x-user-id') userId?: string) {
     return {
       radiusKm: query.radiusKm ?? 5,
-      thresholdPercent: Math.round(RADAR_SIMILARITY_THRESHOLD * 100),
+      thresholdPercent: RADAR_GOOD_RESONANCE_THRESHOLD,
       candidates: this.radarService.scanNearbyCandidates(
         this.authService.resolveUserId(userId),
         query.radiusKm ?? 5,

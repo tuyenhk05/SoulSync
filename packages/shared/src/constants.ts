@@ -1,8 +1,47 @@
 export const MAX_INNER_CIRCLE_SIZE = 15;
 export const RADAR_MIN_RADIUS_KM = 1;
 export const RADAR_MAX_RADIUS_KM = 10;
+/** Ngưỡng v1.0 cũ giữ tương thích ngược; v2.0 dùng RADAR_GOOD_RESONANCE_THRESHOLD (70%) */
 export const RADAR_SIMILARITY_THRESHOLD = 0.75;
+export const RADAR_GOOD_RESONANCE_THRESHOLD = 70;
+export const RADAR_DEEP_RESONANCE_THRESHOLD = 85;
 export const EMBEDDING_DIMENSION = 384;
+
+export const RESONANCE_WEIGHTS_V2 = {
+  version: 'v2.0',
+  chronotype: 0.3,
+  homophily: 0.4,
+  synchrony: 0.3,
+} as const;
+
+export const BIG_FIVE_WEIGHTS = {
+  conscientiousness: 0.3,
+  extraversion: 0.2,
+  openness: 0.2,
+  agreeableness: 0.15,
+  emotionalStability: 0.15,
+} as const;
+
+export const DEFAULT_PERSONALITY_TRAITS = {
+  conscientiousness: 0.5,
+  extraversion: 0.5,
+  openness: 0.5,
+  agreeableness: 0.5,
+  emotionalStability: 0.5,
+} as const;
+
+export type ChronotypeGroup =
+  | 'EARLY_BIRD'
+  | 'INTERMEDIATE'
+  | 'NIGHT_OWL'
+  | 'SHIFT_LATE';
+
+export const CHRONOTYPE_GROUP_LABELS_VI: Record<ChronotypeGroup, string> = {
+  EARLY_BIRD: 'nhịp sáng sớm',
+  INTERMEDIATE: 'nhịp cân bằng',
+  NIGHT_OWL: 'nhịp cú đêm',
+  SHIFT_LATE: 'nhịp lệch pha',
+};
 
 export interface MoodDefinition {
   id: MoodTag;
@@ -19,6 +58,31 @@ export type MoodTag =
   | 'creative'
   | 'nostalgic'
   | 'focused';
+
+export const MOOD_ALIASES: Record<string, MoodTag> = {
+  chill: 'chill',
+  deadline: 'deadline',
+  healing: 'healing',
+  lonely: 'healing',
+  creative: 'creative',
+  energetic: 'creative',
+  nostalgic: 'nostalgic',
+  focused: 'focused',
+  focus: 'focused',
+};
+
+/**
+ * Ma trận tương thích tâm trạng thời gian thực đối xứng 6x6 (1.0 cùng trạng thái, 0.5 bổ trợ, 0.0 đối nghịch)
+ * Chuẩn hóa theo docs/FREQUENCY_CALCULATION_SPEC.md
+ */
+export const MOOD_COMPATIBILITY_MATRIX: Record<MoodTag, Record<MoodTag, number>> = {
+  chill: { chill: 1.0, deadline: 0.0, healing: 0.5, creative: 0.5, nostalgic: 0.5, focused: 0.5 },
+  deadline: { chill: 0.0, deadline: 1.0, healing: 0.0, creative: 0.5, nostalgic: 0.0, focused: 0.5 },
+  healing: { chill: 0.5, deadline: 0.0, healing: 1.0, creative: 0.0, nostalgic: 0.5, focused: 0.0 },
+  creative: { chill: 0.5, deadline: 0.5, healing: 0.0, creative: 1.0, nostalgic: 0.5, focused: 0.5 },
+  nostalgic: { chill: 0.5, deadline: 0.0, healing: 0.5, creative: 0.5, nostalgic: 1.0, focused: 0.0 },
+  focused: { chill: 0.5, deadline: 0.5, healing: 0.0, creative: 0.5, nostalgic: 0.0, focused: 1.0 },
+};
 
 export type AmbientSoundId = 'rain' | 'lofi' | 'acoustic' | 'night_wind' | 'silent';
 

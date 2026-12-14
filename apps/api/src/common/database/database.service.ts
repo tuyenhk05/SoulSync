@@ -1,25 +1,45 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Pool, QueryResult, QueryResultRow } from 'pg';
 import {
   AiWeeklyReflection,
+  AmbientSoundId,
   ChatMessage,
+  ChronotypeConfidence,
+  ChronotypeGroup,
+  ChronotypeInput,
   ConnectionRecord,
+  DEFAULT_PERSONALITY_TRAITS,
   MoodEntry,
+  MoodTag,
+  PersonalityTraits,
   SafetyReport,
   UserProfile,
+  UserRole,
   buildDeterministicInterestVector,
-  encodeGeohash,
 } from '@soulsync/shared';
+import { buildInMemoryDemoSeed } from './demo-seed.data';
+import { parsePgVectorLiteral, toPgVectorLiteral } from './pg-vector.util';
 
 export interface StoredUser extends UserProfile {
   passwordHash?: string;
   geohash: string;
   personalityVector: number[];
+  personalityTraits: PersonalityTraits;
+  chronotypeProfile?: ChronotypeInput;
+  msfSc?: number;
+  socialJetlag?: number;
+  embeddingSourceHash?: string;
+  embeddingUpdatedAt?: number;
   isBanned: boolean;
 }
 
+export interface PgVectorCandidateRow {
+  user: StoredUser;
+  hMatch: number;
+}
+
 @Injectable()
-export class DatabaseService implements OnModuleDestroy {
+export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseService.name);
   private pool: Pool | null = null;
   public readonly isPostgresEnabled: boolean;
@@ -33,8 +53,11 @@ export class DatabaseService implements OnModuleDestroy {
   public readonly reports = new Map<string, SafetyReport>();
 
   constructor() {
-    const dbUrl = process.env.DATABASE_URL;
-    if (dbUrl && process.env.SOULSYNC_USE_POSTGRES === 'true') {
+    const usePg = process.env.SOULSYNC_USE_POSTGRES === 'true';
+    const dbUrl =
+      process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/soulsync';
+    this.seedDemoData();
+    if (usePg && dbUrl) {
       this.pool = new Pool({
         connectionString: dbUrl,
         max: 10,
@@ -44,8 +67,17 @@ export class DatabaseService implements OnModuleDestroy {
       this.logger.log('PostgreSQL + pgvector pool initialized');
     } else {
       this.isPostgresEnabled = false;
-      this.seedDemoData();
-      this.logger.log('Running with seeded in-memory store (set SOULSYNC_USE_POSTGRES=true + DATABASE_URL for PostgreSQL)');
+      this.logger.log(
+        'Running with seeded in-memory store (set SOULSYNC_USE_POSTGRES=true + DATABASE_URL for PostgreSQL)',
+      );
+    }
+  }
+
+  async onModuleInit(): Promise<void> {
+    if (this.isPostgresEnabled) {
+      await this.ensureSeedVectorsInPostgres().catch((err) => {
+        this.logger.warn(`Initial pgvector seed sync skipped: ${(err as Error).message}`);
+      });
     }
   }
 
@@ -59,6 +91,134 @@ export class DatabaseService implements OnModuleDestroy {
     return this.pool.query<T>(text, params);
   }
 
+  async checkPostgresHealth(): Promise<boolean> {
+    if (!this.pool) return false;
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Tự động điền vector 384 chiều thực tế cho các tài khoản seed trong Docker PostgreSQL nếu còn NULL.
+   */
+  async ensureSeedVectorsInPostgres(): Promise<number> {
+    if (!this.pool) return 0;
+    const res = await this.pool.query<{
+      id: string;
+      interest_tags: string[];
+      current_mood: string;
+    }>(
+      `SELECT id, interest_tags, current_mood
+       FROM users
+       WHERE personality_vector IS NULL`,
+    );
+
+    let updated = 0;
+    for (const row of res.rows) {
+      const tags = Array.isArray(row.interest_tags) ? row.interest_tags : [];
+      const vec = buildDeterministicInterestVector(tags, row.current_mood || 'chill');
+      const vecLiteral = toPgVectorLiteral(vec);
+      await this.pool.query(
+        `UPDATE users
+         SET personality_vector = $1::vector,
+             embedding_updated_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $2::uuid`,
+        [vecLiteral, row.id],
+      );
+      updated += 1;
+    }
+    return updated;
+  }
+
+  /**
+   * Truy vấn Pha 1 trực tiếp trên PostgreSQL + pgvector (HNSW cosine <=> + 9 ô Geohash).
+   */
+  async querySimilarUsersByVector(
+    targetVector: readonly number[],
+    geohashPrefixes: readonly string[],
+    precision: number,
+    excludeUserId: string,
+    limit = 50,
+  ): Promise<PgVectorCandidateRow[]> {
+    if (!this.pool) {
+      throw new Error('PostgreSQL pool is not enabled');
+    }
+    const vecLiteral = toPgVectorLiteral(targetVector);
+    const res = await this.pool.query<{
+      id: string;
+      username: string;
+      display_name: string | null;
+      email: string;
+      role: UserRole;
+      avatar_url: string | null;
+      aura_color: string;
+      current_mood: MoodTag;
+      ambient_sound: AmbientSoundId;
+      interest_tags: string[];
+      personality_vector: string;
+      personality_traits: PersonalityTraits | null;
+      msf_sc: string | number | null;
+      social_jetlag: string | number | null;
+      chronotype_group: ChronotypeGroup | null;
+      chronotype_confidence: ChronotypeConfidence | null;
+      geohash: string;
+      is_radar_active: boolean;
+      is_banned: boolean;
+      created_at: Date | string;
+      h_match: string | number;
+    }>(
+      `SELECT
+         id, username, display_name, email, role, avatar_url,
+         aura_color, current_mood, ambient_sound, interest_tags,
+         personality_vector::text AS personality_vector,
+         personality_traits, msf_sc, social_jetlag,
+         chronotype_group, chronotype_confidence, geohash,
+         is_radar_active, is_banned, created_at,
+         GREATEST(0.0, LEAST(1.0, 1.0 - (personality_vector <=> $1::vector))) AS h_match
+       FROM users
+       WHERE id::text <> $2
+         AND is_radar_active = TRUE
+         AND is_banned = FALSE
+         AND role <> 'ADMIN'
+         AND personality_vector IS NOT NULL
+         AND LEFT(geohash, $3) = ANY($4::text[])
+       ORDER BY personality_vector <=> $1::vector ASC
+       LIMIT $5`,
+      [vecLiteral, excludeUserId, precision, geohashPrefixes, limit],
+    );
+
+    return res.rows.map((r) => ({
+      hMatch: Number(r.h_match),
+      user: {
+        id: r.id,
+        username: r.username,
+        displayName: r.display_name || r.username,
+        email: r.email,
+        role: r.role,
+        avatarUrl: r.avatar_url ?? undefined,
+        auraColor: r.aura_color,
+        currentMood: r.current_mood,
+        ambientSound: r.ambient_sound,
+        interestTags: Array.isArray(r.interest_tags) ? r.interest_tags : [],
+        personalityVector: parsePgVectorLiteral(r.personality_vector),
+        personalityTraits: r.personality_traits ?? { ...DEFAULT_PERSONALITY_TRAITS },
+        msfSc: r.msf_sc !== null ? Number(r.msf_sc) : undefined,
+        socialJetlag: r.social_jetlag !== null ? Number(r.social_jetlag) : undefined,
+        chronotypeGroup: r.chronotype_group ?? undefined,
+        chronotypeConfidence: r.chronotype_confidence ?? 'NONE',
+        geohash: r.geohash,
+        isRadarActive: r.is_radar_active,
+        isBanned: r.is_banned,
+        createdAt:
+          r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      },
+    }));
+  }
+
   async onModuleDestroy(): Promise<void> {
     if (this.pool) {
       await this.pool.end();
@@ -66,164 +226,17 @@ export class DatabaseService implements OnModuleDestroy {
   }
 
   private seedDemoData(): void {
-    const now = new Date().toISOString();
-    const hcmCenter = encodeGeohash(10.7769, 106.7009, 7);
-    const hcmNearby = encodeGeohash(10.7855, 106.6952, 7);
-    const hcmNearby2 = encodeGeohash(10.7681, 106.7064, 7);
-
-    const demoUsers: StoredUser[] = [
-      {
-        id: 'user-me',
-        username: 'minh_an',
-        displayName: 'Minh An',
-        email: 'minhan@soulsync.app',
-        role: 'USER',
-        auraColor: '#6366F1',
-        currentMood: 'deadline',
-        ambientSound: 'rain',
-        interestTags: ['lofi', 'coffee', 'indie-film', 'late-night-coding', 'journaling'],
-        personalityVector: buildDeterministicInterestVector(
-          ['lofi', 'coffee', 'indie-film', 'late-night-coding', 'journaling'],
-          'deadline',
-        ),
-        geohash: hcmCenter,
-        isRadarActive: true,
-        isBanned: false,
-        createdAt: now,
-      },
-      {
-        id: 'user-lan',
-        username: 'ha_lan',
-        displayName: 'Hà Lan',
-        email: 'halan@soulsync.app',
-        role: 'USER',
-        auraColor: '#F59E0B',
-        currentMood: 'deadline',
-        ambientSound: 'lofi',
-        interestTags: ['lofi', 'coffee', 'indie-film', 'late-night-coding', 'sketching'],
-        personalityVector: buildDeterministicInterestVector(
-          ['lofi', 'coffee', 'indie-film', 'late-night-coding', 'sketching'],
-          'deadline',
-        ),
-        geohash: hcmNearby,
-        isRadarActive: true,
-        isBanned: false,
-        createdAt: now,
-      },
-      {
-        id: 'user-khoa',
-        username: 'anh_khoa',
-        displayName: 'Anh Khoa',
-        email: 'anhkhoa@soulsync.app',
-        role: 'USER',
-        auraColor: '#34D399',
-        currentMood: 'healing',
-        ambientSound: 'acoustic',
-        interestTags: ['lofi', 'coffee', 'journaling', 'indie-film', 'late-night-coding'],
-        personalityVector: buildDeterministicInterestVector(
-          ['lofi', 'coffee', 'journaling', 'indie-film', 'late-night-coding'],
-          'healing',
-        ),
-        geohash: hcmNearby2,
-        isRadarActive: true,
-        isBanned: false,
-        createdAt: now,
-      },
-      {
-        id: 'user-vy',
-        username: 'thao_vy',
-        displayName: 'Thảo Vy',
-        email: 'thaovy@soulsync.app',
-        role: 'USER',
-        auraColor: '#A855F7',
-        currentMood: 'deadline',
-        ambientSound: 'rain',
-        interestTags: ['acoustic', 'reading', 'tea', 'journaling'],
-        personalityVector: buildDeterministicInterestVector(
-          ['acoustic', 'reading', 'tea', 'journaling'],
-          'deadline',
-        ),
-        geohash: hcmNearby,
-        isRadarActive: true,
-        isBanned: false,
-        createdAt: now,
-      },
-      {
-        id: 'user-admin',
-        username: 'soulsync_admin',
-        displayName: 'Quản trị viên',
-        email: 'admin@soulsync.app',
-        role: 'ADMIN',
-        auraColor: '#38BDF8',
-        currentMood: 'focused',
-        ambientSound: 'silent',
-        interestTags: ['safety', 'community'],
-        personalityVector: buildDeterministicInterestVector(['safety', 'community'], 'focused'),
-        geohash: hcmCenter,
-        isRadarActive: false,
-        isBanned: false,
-        createdAt: now,
-      },
-    ];
-
-    for (const user of demoUsers) {
+    const seed = buildInMemoryDemoSeed();
+    for (const user of seed.users) {
       this.users.set(user.id, user);
     }
-
-    this.moodEntries.push(
-      {
-        id: 'entry-1',
-        userId: 'user-me',
-        content: 'Trời mưa đêm, mở chút Lo-fi chạy nốt sprint cho đồ án. Thấy lòng nhẹ hơn nhiều.',
-        moodTag: 'deadline',
-        auraSnapshot: '#F59E0B',
-        isSharedToCircle: true,
-        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 6).toISOString(),
-      },
-      {
-        id: 'entry-2',
-        userId: 'user-me',
-        content: 'Uống tách trà ấm và tạm rời mạng xã hội ồn ào một buổi tối.',
-        moodTag: 'healing',
-        auraSnapshot: '#34D399',
-        isSharedToCircle: false,
-        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 30).toISOString(),
-      },
-    );
-
-    const innerCircleConn: ConnectionRecord = {
-      id: 'conn-inner-1',
-      requesterId: 'user-me',
-      addresseeId: 'user-vy',
-      connectionType: 'INNER_CIRCLE',
-      status: 'ACCEPTED',
-      resonanceScore: 88,
-      peerDisplayName: 'Thảo Vy',
-      peerAuraColor: '#A855F7',
-      peerMood: 'deadline',
-      createdAt: now,
-    };
-    this.connections.set(innerCircleConn.id, innerCircleConn);
-
-    this.messages.push({
-      id: 'msg-1',
-      connectionId: innerCircleConn.id,
-      senderId: 'user-vy',
-      messageType: 'SILENT_PULSE',
-      content: 'Đã gửi một Tín hiệu chạm (Silent Pulse) đồng điệu tần số khuya.',
-      pulseColor: '#A855F7',
-      isRead: false,
-      createdAt: now,
-    });
-
-    this.reports.set('report-1', {
-      id: 'report-1',
-      reporterId: 'user-vy',
-      reportedUserId: 'user-khoa',
-      reason: 'SPAM',
-      details: 'Gửi nhiều tín hiệu chạm liên tiếp trong thời gian ngắn.',
-      status: 'OPEN',
-      createdAt: now,
-    });
+    this.moodEntries.push(...seed.moodEntries);
+    for (const conn of seed.connections) {
+      this.connections.set(conn.id, conn);
+    }
+    this.messages.push(...seed.messages);
+    for (const rep of seed.reports) {
+      this.reports.set(rep.id, rep);
+    }
   }
 }
