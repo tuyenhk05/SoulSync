@@ -14,10 +14,15 @@ const NAV_ITEMS = [
 export function MobileNav() {
   const pathname = usePathname();
 
+  // Tách biệt hoàn toàn luồng Admin (/admin) khỏi thanh điều hướng Client
+  if (pathname?.startsWith('/admin')) {
+    return null;
+  }
+
   return (
     <nav
       aria-label="Điều hướng chính SoulSync"
-      className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-slate-800 bg-[#0E1426]/95 px-2 py-2 backdrop-blur"
+      className="glass-deep safe-bottom fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-slate-800/80 px-2 py-2"
     >
       <ul className="grid grid-cols-5 gap-1">
         {NAV_ITEMS.map((item) => {
@@ -27,16 +32,16 @@ export function MobileNav() {
               <Link
                 href={item.href}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-h-12 flex-col items-center justify-center rounded-xl px-1 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                className={`tap-target w-full flex-col rounded-xl px-1 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                   isActive
-                    ? 'bg-indigo-500/20 text-indigo-200 ring-1 ring-indigo-400/50'
+                    ? 'grad-brand text-white shadow-md shadow-indigo-500/25'
                     : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
                 }`}
               >
                 <span aria-hidden="true" className="text-base leading-none">
                   {item.symbol}
                 </span>
-                <span className="mt-1 truncate">{item.label}</span>
+                <span className="mt-1 truncate text-[11px]">{item.label}</span>
               </Link>
             </li>
           );
